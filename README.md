@@ -1,96 +1,44 @@
-### [![LibreTime](https://github.com/libretime/website/blob/main/static/img/logo-512px.png)](https://github.com/libretime/libretime)
+# LibreTime × TuneURL Integration
 
+Add **TuneURL interactions** (tap-to-visit, pop-up messages and similar calls to action) to radio programming scheduled in [LibreTime](https://libretime.org). A station operator selects a track in a LibreTime playlist, attaches an interaction to it, and LibreTime plays an audible **trigger sound** in front of that track. Listener apps that run TuneURL audio fingerprinting recognise the trigger plus the following audio and show the interaction.
 
-### 1. Standard Lbiretime app Setup
+> Status: **proof of concept**. It runs on a single demo host and is deployed by copying patched files into stock LibreTime containers. See [Known issues](docs/tuneurl/known-issues.md) before you rely on it.
 
-This guide walk you though the steps required to install LibreTime on your system using docker.
+## What is in this repository
 
-# Before installing
-Before installing LibreTime, you need to make sure that Docker is installed on your operating system and up-to-date.
+| Area | Path | What it is |
+| --- | --- | --- |
+| LibreTime (forked, 4.x) | `legacy/`, `api/`, `analyzer/`, `playout/`, `worker/`, `shared/`, `api-client/` | Upstream LibreTime source with TuneURL changes in the legacy PHP UI and the analyzer |
+| TuneURL UI patch | `legacy/application/views/scripts/playlist/playlist.phtml`, `legacy/public/js/airtime/dashboard/dashboard.js`, `legacy/public/js/airtime/library/spl.js` | The **TuneURL** button and the *Adding interaction* dialog in the playlist editor |
+| Playlist data model patch | `legacy/application/models/Playlist.php`, `legacy/application/models/airtime/**/CcPlaylistcontents*` | New `cc_playlistcontents.tuneurl_id` column |
+| Analyzer patch | `analyzer/libretime_analyzer/pipeline/*` | Optional ffmpeg step that concatenates the trigger sound onto an uploaded track |
+| TuneURL fingerprint POC server | `src/`, `pom.xml`, `build.sh`, `run.sh`, `kill.sh`, `db/` | Spring Boot 2.7 / Java 8 service (`webrtc.util`) for fingerprint calculation and trigger detection in a stream |
+| Native fingerprinting | `jni/`, `audio/`, `script/` | C++ fingerprint engine (`fingerprintexec`) and helper scripts |
+| Host provisioning | `setup-builder/`, `setup.sh`, `installer/` | Shell scripts for the EC2 demo host (Java, Maven, MySQL, Apache, Redis) |
+| Docs | `docs/` | Upstream LibreTime docs plus the TuneURL docs listed below |
 
-Download
-First, set the version you want to install:
+## Documentation
 
-    echo LIBRETIME_VERSION="4.2.0" > .env
-Download the docker-compose files from the repository:
+| Document | Read it when |
+| --- | --- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | You need the big picture: C4 diagrams, data flows, interfaces, constraints |
+| [docs/tuneurl/deployment.md](docs/tuneurl/deployment.md) | You are installing LibreTime and applying the TuneURL patch |
+| [docs/tuneurl/known-issues.md](docs/tuneurl/known-issues.md) | Something fails, for example *"Max number of TuneURL have been created"* |
+| [docs/adr/](docs/adr/README.md) | You want to know why a design choice was made, or propose a new one |
+| [docs/OneSecondAudioStreamController.md](docs/OneSecondAudioStreamController.md) | You work on trigger detection and fingerprint matching |
+| [docs/tuneurl-architecture.md](docs/tuneurl-architecture.md) | You want the original POC architecture PDF |
+| [CLAUDE.md](CLAUDE.md) | You are an AI coding agent (or a new developer) working in this repo |
 
+## How it works, in one paragraph
 
-# Load LIBRETIME_VERSION variable
-    source .env
+In the playlist editor the operator clicks a track and then **TuneURL**. The browser downloads the first 5 seconds of that track from LibreTime, posts them with the website URL and pop-up message to the TuneURL cloud API (`create-tuneurl`), and receives a TuneURL id in the `x-tuneurl-id` response header. The UI then inserts the `Trigger-Audio` clip into the playlist directly before the track and stores the TuneURL id on that playlist row (`cc_playlistcontents.tuneurl_id`). On air, Liquidsoap plays trigger + track, Icecast streams it, and listener apps detect the trigger and look up the interaction by fingerprint. Removing the trigger row from the playlist calls `delete-tuneurl`. Full detail is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
-    wget "https://raw.githubusercontent.com/libretime/libretime/$LIBRETIME_VERSION/docker-compose.yml"
-    wget "https://raw.githubusercontent.com/libretime/libretime/$LIBRETIME_VERSION/docker/nginx.conf"
-    wget https://raw.githubusercontent.com/libretime/libretime/$LIBRETIME_VERSION/docker/config.template.yml
+## Quick start
 
-Setup LibreTime
-Once the files are downloaded, generate a set of random passwords for the different docker services used by LibreTime:
+1. Install LibreTime with Docker and apply the TuneURL patch: follow [docs/tuneurl/deployment.md](docs/tuneurl/deployment.md).
+2. Upload `Trigger-Audio.mp3` through the LibreTime UI and fix its metadata (step in the deployment guide).
+3. Open **Playlists**, select a track, click **TuneURL**, enter a website and a pop-up message, and submit.
 
-    echo "# Postgres
-    POSTGRES_PASSWORD=$(openssl rand -hex 16)
+## Licence
 
-    # RabbitMQ
-    RABBITMQ_DEFAULT_PASS=$(openssl rand -hex 16)
-
-    # Icecast
-    ICECAST_SOURCE_PASSWORD=$(openssl rand -hex 16)
-    ICECAST_ADMIN_PASSWORD=$(openssl rand -hex 16)
-    ICECAST_RELAY_PASSWORD=$(openssl rand -hex 16)" >> .env
-
-Generate a configuration file from the ./config.template.yml template with the previously generated passwords:
-    bash -a -c "source .env; envsubst < config.template.yml > config.yml"
-
-Next, run the following commands to setup the database:
-    docker-compose run --rm api libretime-api migrate
-
-Finally, start the services, and check that they're running using the following commands:
-    docker-compose up -d
-    docker-compose ps
-    docker-compose logs -f
-
-First login
-Once the setup is completed, log in the interface (with the default user admin and password admin), and edit the project settings (go to Settings > General) to match your needs.
-
-
-# Securing LibreTime
-Once LibreTime is running, it's recommended to install a reverse proxy to setup SSL termination and secure your installation.
-
-Install Apache using below link
-    https://ubuntu.com/tutorials/install-and-configure-apache
-
-# Apache
-Paste the following configuration in /etc/apache2/sites-available/libretime.example.org.conf and be sure to replace:
-•	libretime.example.org with your own station url,
-•	localhost:8080 with the location of your LibreTime web server;
-
-    /etc/apache2/sites-available/libretime.example.org.conf
-    <VirtualHost *:80>
-        ServerName libretime.example.org
-
-        <Location />
-            ProxyPass           http://localhost:8080/
-            ProxyPassReverse    http://localhost:8080/
-        </Location>
-    </VirtualHost>
-
-Enable the Apache2 proxy modules:
-    sudo a2enmod proxy proxy_http
-
-Enable the Apache2 vhost configuration:
-    sudo a2ensite libretime.example.org
-
-Restart Apache2:
-    sudo systemctl restart apache2
-
-Install SSL certificate by adding below lines in default-ssl.conf file
-    SSLEngine on
-    SSLCertificateFile      /home/ubuntu/tuneurl-demo.com_ssl_certificate.cer
-    SSLCertificateKeyFile   /home/ubuntu/_.tuneurl-demo.com_private_key.key
-    <Location />
-            ProxyPass           http://localhost:8080/
-            ProxyPassReverse    http://localhost:8080/
-    </Location>
-
-### 2. Libretime-TuneURL integration
-
-
-[Libretime-TuneURL-integration](docs/Libretime-TuneURL-integration.pdf)
+LibreTime is AGPL-3.0 (see [LICENSE](LICENSE)). The TuneURL POC Java sources carry a BSD 3-Clause header from TuneURL Inc. Check with TuneURL before redistributing the combined work.
