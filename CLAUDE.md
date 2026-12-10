@@ -14,7 +14,8 @@ A fork of LibreTime 4.x with a TuneURL integration bolted on, plus a separate Tu
 | Concern | File |
 | --- | --- |
 | TuneURL button and *Adding interaction* dialog markup | `legacy/application/views/scripts/playlist/playlist.phtml` |
-| Dialog logic, 5 s audio trim, cloud create/delete calls | `legacy/public/js/airtime/dashboard/dashboard.js` (search `#idForm`, `extractAudioSegment`, `delete-tuneurl`) |
+| Dialog logic, 5 s audio trim | `legacy/public/js/airtime/dashboard/dashboard.js` (search `#idForm`, `extractAudioSegment`) |
+| Server-side cloud client (create, delete, cleanup of unreferenced ids) | `legacy/application/common/TuneUrl.php`; endpoint `PlaylistController::createTuneurlAction`; config `tuneurl.uid` / `tuneurl.api_url` in `conf.php` |
 | Add trigger item with `tuneurlId` | `legacy/public/js/airtime/library/spl.js` (`fnAddItems`) |
 | Persist `tuneurl_id` | `legacy/application/controllers/PlaylistController.php` (`addItemsAction`), `legacy/application/models/Playlist.php` (`addAudioClips`, `buildEntry`) |
 | ORM column | `legacy/application/models/airtime/om/BaseCcPlaylistcontents*.php`, `.../map/CcPlaylistcontentsTableMap.php` |
@@ -27,7 +28,7 @@ Everything else under `legacy/`, `api/`, `playout/`, `analyzer/`, `worker/`, `sh
 
 ## Rules
 
-- **Never commit secrets.** No `uid`, API keys, passwords, certificates or real hostnames in new code. `config.yml` and `.env.dev` are already committed with generated passwords (KI-2); do not add more, and prefer removing them.
+- **Never commit secrets.** No `uid`, API keys, passwords, certificates or real hostnames in new code. `config.yml` and `.env` are git-ignored; put values there, and document new keys in `config.template.yml` and `.env.example`. Old passwords and the old `uid` remain in git history (KI-2).
 - **Do not add new browser-side calls to the TuneURL cloud.** New cloud integration goes server-side (ADR-0002).
 - **Schema changes need a migration**, not a manual `ALTER TABLE` (ADR-0003).
 - **Do not mutate uploaded media in place.** The `isConcat` path does this and is considered legacy (ADR-0001, KI-7).
@@ -53,7 +54,8 @@ POC server (host, not Docker): `./build.sh [clean]`, `./run.sh`, `./kill.sh`; lo
 
 ## Known gotchas
 
-- *"Max number of TuneURL have been created"* comes from the cloud, not from this code. It is a quota on the shared `uid`. See KI-1.
+- *"Max number of TuneURL have been created"* comes from the cloud, not from this code. It is a quota on the `uid`. See KI-1.
+- Any code path that removes `cc_playlistcontents` rows must read their `tuneurl_id`s first and call `Application_Common_TuneUrl::deleteUnreferenced()` afterwards, or cloud records leak.
 - The trigger clip is found by its title text `Trigger-Audio`; renaming it breaks interaction creation.
 - The interaction is registered with seconds 0–5 of the file, not from the cue-in point.
 - The production dialog has a **Fingerprint Version** field that this repo does not have yet (KI-3). Check the deployed files before assuming the repo matches production.

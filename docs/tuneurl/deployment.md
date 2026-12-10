@@ -27,7 +27,7 @@ wget "https://raw.githubusercontent.com/libretime/libretime/$LIBRETIME_VERSION/d
 wget "https://raw.githubusercontent.com/libretime/libretime/$LIBRETIME_VERSION/docker/config.template.yml"
 ```
 
-Generate passwords. Never commit the resulting `.env` or `config.yml`.
+Generate passwords. Never commit the resulting `.env` or `config.yml`; both are in `.gitignore`. In a clone of this repository, start from `.env.example` and the repository's `config.template.yml`, which also has the `tuneurl` section.
 
 ```bash
 cat >> .env <<EOF
@@ -39,10 +39,25 @@ RABBITMQ_DEFAULT_PASS=$(openssl rand -hex 16)
 ICECAST_SOURCE_PASSWORD=$(openssl rand -hex 16)
 ICECAST_ADMIN_PASSWORD=$(openssl rand -hex 16)
 ICECAST_RELAY_PASSWORD=$(openssl rand -hex 16)
+# TuneURL (ask TuneURL for the account id; never commit it)
+TUNEURL_UID=<your TuneURL uid>
+TUNEURL_API_URL=https://pnz3vadc52.execute-api.us-east-2.amazonaws.com/dev
 EOF
 
 bash -a -c "source .env; envsubst < config.template.yml > config.yml"
 ```
+
+If you downloaded the upstream `config.template.yml`, add the TuneURL section to `config.yml` by hand:
+
+```yaml
+tuneurl:
+  uid: <your TuneURL uid>
+  api_url: https://pnz3vadc52.execute-api.us-east-2.amazonaws.com/dev
+```
+
+Without it the TuneURL dialog shows "TuneURL is not configured on this server".
+
+> **Hosts that run from a git checkout of this repository:** `config.yml` used to be tracked. The first `git pull` after it was removed deletes the file from the working tree. Copy it somewhere safe before pulling, put it back afterwards, and change the passwords in it (see [KI-2](known-issues.md#ki-2-shared-account-id-and-generated-secrets-are-committed-to-a-public-repository)).
 
 ## 2. Configure streaming for TuneURL
 
@@ -95,6 +110,9 @@ Get container ids with `docker-compose ps`, or use the compose service names as 
 | `legacy/public/images/loader.gif` | `public/images/loader.gif` |
 | `legacy/application/models/RabbitMq.php` | `application/models/RabbitMq.php` |
 | `legacy/application/models/Playlist.php` | `application/models/Playlist.php` |
+| `legacy/application/models/StoredFile.php` | `application/models/StoredFile.php` |
+| `legacy/application/common/TuneUrl.php` | `application/common/TuneUrl.php` |
+| `legacy/application/configs/conf.php` | `application/configs/conf.php` |
 | `legacy/application/controllers/PlaylistController.php` | `application/controllers/PlaylistController.php` |
 | `legacy/application/models/airtime/CcFiles.php` | `application/models/airtime/CcFiles.php` |
 | `legacy/application/modules/rest/controllers/MediaController.php` | `application/modules/rest/controllers/MediaController.php` |

@@ -44,14 +44,14 @@ flowchart LR
     poc["TuneURL fingerprint POC server<br/>(this repo, src/)"]
 
     operator -- "schedules playlists,<br/>adds interactions (browser)" --> lt
-    lt -- "create-tuneurl / delete-tuneurl<br/>(HTTPS, from the operator's browser)" --> cloud
+    lt -- "create-tuneurl / delete-tuneurl<br/>(HTTPS, from the legacy PHP server)" --> cloud
     lt -- "MP3 stream via Icecast" --> apps
     listener -- "listens, taps interaction" --> apps
     apps -- "search-fingerprint" --> cloud
     apps -. "web demo: evaluateOneSecondAudioStream" .-> poc
 ```
 
-Note the trust boundary: today the **operator's browser** talks to the TuneURL cloud directly, with a shared account `uid` hard-coded in JavaScript. LibreTime's server never sees the cloud response except the TuneURL id the browser passes back.
+Note the trust boundary: the LibreTime legacy server talks to the TuneURL cloud through `Application_Common_TuneUrl` (`legacy/application/common/TuneUrl.php`). The account `uid` and API URL are read from the `tuneurl` section of `config.yml` and never reach the browser. Until December 2026 the browser called the cloud directly with the `uid` hard-coded in JavaScript; that `uid` is still in git history (KI-2).
 
 ## 4. C4 Level 2: Containers
 
@@ -83,7 +83,7 @@ flowchart TB
 
     browser --> apache --> nginx --> legacy
     nginx --> api
-    browser -- "create-tuneurl / delete-tuneurl" --> cloud
+    legacy -- "create-tuneurl / delete-tuneurl" --> cloud
     legacy --> pg
     api --> pg
     legacy -- "analyzer message<br/>(isConcat)" --> mq --> analyzer
@@ -113,12 +113,14 @@ flowchart TB
 flowchart LR
     subgraph ui["Browser (legacy/public)"]
         phtml["playlist.phtml<br/>TuneURL button + modal form"]
-        dash["dashboard.js<br/>idForm submit, extractAudioSegment(),<br/>delete on ✕"]
+        dash["dashboard.js<br/>idForm submit, extractAudioSegment()"]
         spl["spl.js<br/>fnAddItems(items, after, type, tuneurlId)"]
     end
 
     subgraph php["PHP (legacy/application)"]
         pc["PlaylistController::addItemsAction<br/>reads tuneurlId"]
+        pcc["PlaylistController::createTuneurlAction<br/>proxies create-tuneurl"]
+        tu["Common TuneUrl<br/>create / delete / deleteUnreferenced<br/>uid from config.yml"]
         pl["Model Playlist::addAudioClips / buildEntry<br/>sets tuneurl_id"]
         orm["CcPlaylistcontents (Propel)<br/>getDbTuneurlId / setDbTuneurlId"]
         upd["update.phtml<br/>shows title_tuneurlId"]
@@ -128,13 +130,15 @@ flowchart LR
 
     phtml --> dash
     dash --> spl --> pc --> pl --> orm
+    dash --> pcc --> tu
+    pl -- "rows removed" --> tu
     orm --> upd
     media --> mqm
 ```
 
 ## 6. Runtime flows
 
-### 6.1 Create an interaction (current implementation)
+### 6.1 Create an interaction
 
 ```mermaid
 sequenceDiagram
@@ -149,21 +153,24 @@ sequenceDiagram
     UI->>LT: GET api/get-media/file/{id}/download/true
     LT-->>UI: audio file
     UI->>UI: extractAudioSegment(0s, 5s) and encode
-    UI->>TC: POST /dev/create-tuneurl (multipart: name, description, type=open_page, info, triggerSoundId=7, source_libretime=1, uid, mp3file)
+    UI->>LT: POST playlist/create-tuneurl (multipart: name, msg, website, mp3file)
+    LT->>TC: POST create-tuneurl (adds type=open_page, triggerSoundId=7, source_libretime=1, uid from config.yml)
     alt success
-        TC-->>UI: 200, header x-tuneurl-id
+        TC-->>LT: 200, header x-tuneurl-id
+        LT-->>UI: {"tuneurlId": ...}
         UI->>LT: POST playlist/add-items (Trigger-Audio, before track, tuneurlId)
         LT->>DB: INSERT cc_playlistcontents (..., tuneurl_id)
         UI-->>Op: "TuneURL Created Successfully!"
     else quota reached or other error
-        TC-->>UI: 4xx/5xx with message
-        UI-->>Op: error text in dialog (e.g. "Max number of TuneURL have been created…")
+        TC-->>LT: 4xx/5xx with message
+        LT-->>UI: 502 {"error": message}
+        UI-->>Op: error text in dialog; quota errors say that retrying will not help
     end
 ```
 
 ### 6.2 Delete an interaction
 
-Clicking ✕ on a playlist row whose title contains `Trigger-Audio` parses the TuneURL id from the displayed title (`Trigger-Audio_<id>`) and calls `GET /dev/delete-tuneurl?id=<id>&uid=<uid>`. The call is fire-and-forget: failures are not shown and the playlist row is removed either way.
+The server deletes the cloud record whenever the last `cc_playlistcontents` row that holds its `tuneurl_id` is removed. That covers clicking ✕ on the row (`Playlist::delAudioClips`), clearing a playlist (`deleteAllFilesFromPlaylist`), deleting a playlist (`deletePlaylists`), and deleting the trigger file (`StoredFile::delete`, `DeleteFileFromAllPlaylists`). The ids are read before the rows go, and `Application_Common_TuneUrl::deleteUnreferenced` calls `delete-tuneurl` afterwards. A failed delete is logged as a warning and never blocks the playlist change. There is no retry or reconciliation yet, and records orphaned before this change are not cleaned up.
 
 ### 6.3 Broadcast and detection
 
@@ -193,8 +200,8 @@ Schemas: block contents (`cc_blockcontents`) have patched Propel classes too, bu
 
 | Interface | Direction | Contract (observed) |
 | --- | --- | --- |
-| `POST https://pnz3vadc52.execute-api.us-east-2.amazonaws.com/dev/create-tuneurl` | browser → cloud | multipart: `name`, `description`, `type`, `info`, `triggerSoundId`, `source_libretime`, `uid`, `mp3file`. Returns id in `x-tuneurl-id` header. Quota-limited per `uid`. |
-| `GET …/dev/delete-tuneurl?id=&uid=` | browser → cloud | Deletes one TuneURL. Response ignored. |
+| `POST <tuneurl.api_url>/create-tuneurl` (currently `https://pnz3vadc52.execute-api.us-east-2.amazonaws.com/dev`) | legacy server → cloud | multipart: `name`, `description`, `type`, `info`, `triggerSoundId`, `source_libretime`, `uid`, `mp3file`. Returns id in `x-tuneurl-id` header. Quota-limited per `uid`. |
+| `GET <tuneurl.api_url>/delete-tuneurl?id=&uid=` | legacy server → cloud | Deletes one TuneURL. Non-2xx responses are logged. |
 | `POST …/dev/search-fingerprint` | apps → cloud | Fingerprint lookup, returns TAG list (`id`, `name`, `description`, `type`, `info`, `matchPercentage`). |
 | `POST /dev/v3/evaluateOneSecondAudioStream?offset=` and siblings | web demo → POC server | Swagger UI at the POC server; see `docs/TuneUrl-SwaggerUIforJavaTuneUrlAPIserver.png`. |
 
@@ -206,14 +213,14 @@ There is no written API specification from TuneURL in this repo. Treat the table
 - **Audio format.** The stream must be MP3; the trigger clip's metadata must be correct or Liquidsoap cuts it.
 - **Timing.** The interaction is bound to the first 5 s of the track. Cue-in changes, crossfades or fades on the trigger/track boundary can change what listeners actually hear and break matching.
 - **Upstream images.** `docker-compose.yml` pulls stock `ghcr.io/libretime/*` images; the patch is applied by `docker cp` into running containers and is lost when containers are recreated.
-- **Browser-side integration.** The cloud call, the audio trimming and the delete all run in the operator's browser, so CORS, network and credentials are the browser's problem.
+- **Audio trimming in the browser.** The cloud calls run on the server, but the 5 s clip is still cut and encoded in the operator's browser.
 
 ## 10. Quality attributes and risks
 
 | Attribute | Current state | Risk |
 | --- | --- | --- |
-| Security | Shared `uid` in public JS; LibreTime `config.yml` and `.env.dev` with generated passwords are committed | High: anyone can create or delete TuneURLs on the account; rotate secrets |
-| Reliability | No retry, no reconciliation between `tuneurl_id` rows and cloud records | Orphaned cloud records consume quota |
+| Security | `uid` and `config.yml` passwords were removed from tracked files in December 2026 but remain in git history | High until the passwords are changed on every host and TuneURL issues a new `uid` |
+| Reliability | Server deletes cloud records when rows are removed; no retry, no reconciliation | Failed deletes and records orphaned before December 2026 still consume quota |
 | Maintainability | Patch spread across ~25 legacy files, deployed by hand | Upgrading LibreTime overwrites it |
 | Observability | `console.log` only | Failures invisible to operators and support |
 | Portability | Hard-coded hostnames (EC2, `tuneurl-demo.com`) | Each new station needs code edits |

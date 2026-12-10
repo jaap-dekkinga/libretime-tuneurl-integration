@@ -331,3 +331,12 @@ stream:
         # System output device.
         # > only available for kind=(alsa, pulseaudio)
         device:
+
+# TuneURL integration (this fork only). Keep the uid out of git.
+tuneurl:
+  # TuneURL account id used for create-tuneurl and delete-tuneurl.
+  # > required for the TuneURL button to work
+  uid: ${TUNEURL_UID}
+  # Base URL of the TuneURL cloud API, without the endpoint name.
+  # > for example https://<api-id>.execute-api.us-east-2.amazonaws.com/dev
+  api_url: ${TUNEURL_API_URL}

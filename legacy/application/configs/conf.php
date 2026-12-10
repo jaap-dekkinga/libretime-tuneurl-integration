@@ -99,6 +99,12 @@ class Schema implements ConfigurationInterface
             /**/->scalarNode('filter_field')->end()
             ->end()->end()
 
+            // TuneURL schema (TuneURL integration, KI-2). Keep these values out of git.
+            ->arrayNode('tuneurl')->addDefaultsIfNotSet()->children()
+            /**/->scalarNode('uid')->defaultValue('')->end()
+            /**/->scalarNode('api_url')->defaultValue('')->end()
+            ->end()->end()
+
             // Playout schema
             ->arrayNode('playout')
             /**/->ignoreExtraKeys()

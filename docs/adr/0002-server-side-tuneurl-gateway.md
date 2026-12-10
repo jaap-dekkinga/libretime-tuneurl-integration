@@ -1,6 +1,6 @@
 # ADR-0002: Call the TuneURL cloud from a server-side gateway
 
-- **Status:** Proposed
+- **Status:** Proposed. Interim step implemented in December 2026: the legacy PHP app proxies create and delete with the `uid` from `config.yml` (`legacy/application/common/TuneUrl.php`). The Django gateway, quota reporting and reconciliation are still to do.
 - **Date:** 2026-12-10
 - **Deciders:** to be confirmed (product owner + TuneURL)
 
