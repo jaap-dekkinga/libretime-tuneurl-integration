@@ -23,6 +23,8 @@ Ordered by impact. Each item says what you see, the cause as far as we can tell 
 2. Delete unused interactions: remove their Trigger-Audio rows from playlists while online, which calls `delete-tuneurl`.
 3. Avoid creating interactions in test or demo environments with the production `uid`.
 
+**Status (December 2026).** Quota raised by the account owner (`max_tuneurls`), and partly fixed in code. The cloud calls now run on the server and the cloud record is deleted whenever its last playlist row is removed: ✕ on the row, clearing or deleting the playlist, or deleting the trigger file. Failed deletes are logged. A quota error now says that retrying will not help. Still open: records orphaned before this change, retries for failed deletes, and duplicates from retried submits.
+
 **Fix.** Server-side gateway with per-station credentials, a quota check before upload and a reconciliation job. See [ADR-0002](../adr/0002-server-side-tuneurl-gateway.md). Until then, improve the dialog: show the quota error as a clear, non-retryable state and point to the service desk.
 
 **Open questions for TuneURL:** limit per `uid`; whether delete frees quota; whether a list endpoint exists; whether each station can get its own `uid` or API key.
@@ -34,7 +36,12 @@ Ordered by impact. Each item says what you see, the cause as far as we can tell 
 - The TuneURL `uid` is in browser JavaScript and in this public repo. Anyone can create or delete TuneURLs on that account, which also burns quota (KI-1).
 - `config.yml` and `.env.dev` with generated LibreTime passwords (Postgres, RabbitMQ, Icecast) are tracked in git.
 
-**Action.** Rotate those passwords on any host that uses them, remove the files from git (keep `config.template.yml`), add them to `.gitignore`, and move the `uid` server-side (ADR-0002).
+**Status (December 2026).** Fixed in the working tree, not in history.
+
+- `config.yml` is no longer tracked and is in `.gitignore`, together with `.env`. Generate it from `config.template.yml` with the values in `.env` (see `.env.example` and the [deployment guide](deployment.md)). `.env.dev` only holds file paths and stays.
+- The `uid` and API URL moved to the `tuneurl` section of `config.yml` and are used only by the server (`legacy/application/common/TuneUrl.php`).
+
+**Still required on live systems.** The old values are in git history and this repository is public. Change the Postgres, RabbitMQ and Icecast passwords on every host that used the committed `config.yml`, and ask TuneURL for a new `uid` (or per-station credentials) and revoke the old one. Removing them from history needs a history rewrite and force-push, which has not been done.
 
 ## KI-3: Deployed UI and repository have drifted
 

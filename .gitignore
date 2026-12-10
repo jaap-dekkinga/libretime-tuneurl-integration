@@ -13,6 +13,12 @@ VERSION
 
 /website/
 
+# Local LibreTime configuration and secrets (KI-2). Generate config.yml from
+# config.template.yml; keep passwords and the TuneURL uid in .env.
+/config.yml
+.env
+.env.local
+
 !.gitkeep
 
 ## Github Python .gitignore

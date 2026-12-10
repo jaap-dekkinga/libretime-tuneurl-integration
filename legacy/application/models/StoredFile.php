@@ -434,8 +434,13 @@ SQL;
         // the file getting deleted
         self::updateBlockAndPlaylistLength($this->_file->getDbId());
 
+        // TuneURL interactions on playlist rows that are removed with this file (KI-1)
+        $tuneurlIds = Application_Common_TuneUrl::idsForFile($this->_file->getDbId());
+
         // delete the file record from cc_files
         $this->_file->delete();
+
+        Application_Common_TuneUrl::deleteUnreferenced($tuneurlIds);
     }
 
     /*

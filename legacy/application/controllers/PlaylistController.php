@@ -284,6 +284,76 @@ class PlaylistController extends Zend_Controller_Action
         $this->createFullResponse($obj);
     }
 
+    /**
+     * Register a TuneURL interaction through the server, so the browser never
+     * sees the TuneURL account uid (KI-2, ADR-0002).
+     *
+     * POST multipart: name, msg, website, mp3file (trimmed trigger clip).
+     * Returns JSON {tuneurlId} or {error} with a non-2xx status.
+     */
+    public function createTuneurlAction()
+    {
+        $request = $this->getRequest();
+        $response = $this->getResponse();
+
+        $fail = function ($status, $message) use ($response) {
+            $response->setHttpResponseCode($status);
+            $this->_helper->json->sendJson(['error' => $message]);
+        };
+
+        if (!$request->isPost()) {
+            $fail(405, 'POST required');
+
+            return;
+        }
+        if (!Application_Common_TuneUrl::isConfigured()) {
+            $fail(503, 'TuneURL is not configured on this server. Add the tuneurl section to config.yml.');
+
+            return;
+        }
+
+        $name = trim((string) $request->getPost('name', ''));
+        $message = trim((string) $request->getPost('msg', ''));
+        $website = trim((string) $request->getPost('website', ''));
+        if ($website === '' || $message === '') {
+            $fail(400, 'Website and message are required.');
+
+            return;
+        }
+        if (!isset($_FILES['mp3file']) || $_FILES['mp3file']['error'] !== UPLOAD_ERR_OK) {
+            $fail(400, 'The audio clip was not received.');
+
+            return;
+        }
+
+        $file = $_FILES['mp3file'];
+        $result = Application_Common_TuneUrl::create(
+            [
+                'name' => $name,
+                'description' => $message,
+                'type' => 'open_page',
+                'info' => $website,
+                'triggerSoundId' => '7',
+                'source_libretime' => '1',
+            ],
+            $file['tmp_name'],
+            $file['type'] ?: 'application/octet-stream',
+            $file['name'] ?: 'clip'
+        );
+
+        if ($result['status'] >= 200 && $result['status'] < 300 && $result['tuneurlId']) {
+            $this->_helper->json->sendJson(['tuneurlId' => $result['tuneurlId']]);
+
+            return;
+        }
+
+        $detail = trim(strip_tags($result['body']));
+        if ($detail === '') {
+            $detail = $result['status'] === 0 ? 'Could not reach the TuneURL service.' : "TuneURL returned HTTP {$result['status']}.";
+        }
+        $fail(502, $detail);
+    }
+
     public function addItemsAction()
     {
         $ids = $this->_getParam('aItems', []);

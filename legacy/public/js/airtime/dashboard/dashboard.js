@@ -753,54 +753,55 @@ $(document).ready(function () {
       afterItem: parseInt($("#spl_id").val())
     }
 
-    formData.append("name", tuneurlName + "-" + Date.now()); 
-    formData.append("description", formData2.msg);
-    formData.append("type", "open_page");
-    formData.append("info", formData2.website);
-    formData.append("triggerSoundId", "7");
-    formData.append("source_libretime", "1");
-    formData.append("uid", "6580fe87-6c66-4360-bb91-42692627ff15");
+    if (formData2.website === "" || formData2.msg === "") {
+      $('#gif').css('visibility', 'hidden');
+      return;
+    }
 
-    //alert("hello", formData);
-    var form = $(this);
+    // The TuneURL account uid and API URL live on the server (config.yml),
+    // not in this file. See KI-2 and ADR-0002.
+    formData.append("name", tuneurlName + "-" + Date.now());
+    formData.append("msg", formData2.msg);
+    formData.append("website", formData2.website);
+
+    const showError = function (message) {
+      $('#gif').css('visibility', 'hidden');
+      let text = message || "Unknown error.";
+      if (/max number of tuneurl/i.test(text)) {
+        text += " The TuneURL account has reached its limit of interactions. Remove unused interactions or contact the TuneURL service desk; retrying will not help.";
+      }
+      $('.submit-error p').text("Something went wrong while creating the TuneURL: " + text);
+      submitError.setAttribute('data-submit', "error");
+    };
+
     let blob;
-    let actionUrl = "https://pnz3vadc52.execute-api.us-east-2.amazonaws.com/dev/create-tuneurl";
-
-
     fetch(baseUrl + "api/get-media/file/" + audioTrackId + "/download/true")
-      .then(response => response.blob())
-      .then(blobdata => { blob = blobdata; return extractAudioSegment(blob, 0, 5);  })
-      // .then(arrayBuffer => audioContext.decodeAudioData(arrayBuffer))
+      .then(response => {
+        if (!response.ok) { throw new Error("Could not load the selected track (HTTP " + response.status + ")."); }
+        return response.blob();
+      })
+      .then(blobdata => { blob = blobdata; return extractAudioSegment(blob, 0, 5); })
       .then(trimmedBuffer => {
         formData.append("mp3file", audioBufferToBlob(trimmedBuffer, blob.type));
 
         $.ajax({
           type: "POST",
-          url: actionUrl,
+          url: baseUrl + "playlist/create-tuneurl",
           data: formData,
-          cors: true,
           processData: false,
           contentType: false,
-          // headers: {
-          //   'Access-Control-Allow-Origin': '*',
-          // },
-          success: function (data2, textStatus, jqXHR) {
-            console.log(" headerresponse x-tuneurl-id ", jqXHR.getResponseHeader('x-tuneurl-id'));
-            const tuneurlId = jqXHR.getResponseHeader('x-tuneurl-id');
+          dataType: "json",
+          success: function (data) {
+            const tuneurlId = data && data.tuneurlId;
+            if (!tuneurlId) {
+              showError("The server did not return a TuneURL id.");
+              return;
+            }
             if ( $(".spl_sortable>li").length > 1 &&  triggerTrackData.afterItem) {
               AIRTIME.playlist.fnAddItems(triggerTrackData.aItems, triggerTrackData.afterItem, "after", tuneurlId);
             } else {
               AIRTIME.playlist.fnAddItems(triggerTrackData.aItems, null, "before", tuneurlId);
             }
-          //  setTimeout(function () { 
-          //   let listItems = $(".spl_sortable>li");
-          //   listItems.each(function(idx, li) { 
-          //       let title = $(li).find(".spl_title").text(); 
-          //       if(title.includes("Trigger-Audio")){  
-          //           $(li).find(".spl_title").text("Trigger-Audio"+"_"+tuneurlId+".mp3");
-          //     }
-          //   });
-          //  }, 2000);
 
             $('#gif').css('visibility', 'hidden');
             setTimeout(function () { successclosebtn.click(); }, 800);
@@ -809,25 +810,15 @@ $(document).ready(function () {
             $('.form-group').fadeOut();
             $("#pl-bl-tuneurl").removeClass("btn-warning");
             $("#pl-bl-tuneurl").attr("data-target", "");
-            //.catch((error) => { submitError.setAttribute('data-submit', error) });
-            //alert(data); // show response from the php script.
           },
           error: function (err) {
-            $('#gif').css('visibility', 'hidden');
-            $('.submit-error p').append("Someting went wrong while creating the TuneURL: "+err.responseText);
-            submitError.setAttribute('data-submit', "error");
-            console.log("ajax error", err.status);
-            console.log("ajax error", err.responseText);
+            const message = (err.responseJSON && err.responseJSON.error) || err.responseText;
+            console.log("TuneURL create failed", err.status, message);
+            showError(message);
           }
         });
-
-      });
-
-
-
-
-
-
+      })
+      .catch(error => showError(error && error.message));
   });
 
   if ($("#master-panel").length > 0) init();
@@ -871,16 +862,8 @@ $(document).ready(function () {
     $('.form-group').fadeIn();
   });
 
-  $("body").on("click", ".ui-icon-closethick", function () { 
-    let trackName = $(this).parent().parent().children().eq(0).children().eq(1).find(".spl_title").text();
-    console.log(" trackName ", trackName);
-    if(trackName.includes("Trigger-Audio")){
-      let tuneurlId = trackName.split("_").reverse()[0];
-      fetch("https://pnz3vadc52.execute-api.us-east-2.amazonaws.com/dev/delete-tuneurl?id="+tuneurlId+"&uid=6580fe87-6c66-4360-bb91-42692627ff15")
-        .then(response => response.text());
-    }
-      
-  });
+  // Removing a Trigger-Audio row no longer calls the TuneURL cloud from the
+  // browser: the server deletes the interaction when the row is removed (KI-1).
 
   $("body").on("click", "#current-user", function () {
     $.ajax({

@@ -609,6 +609,9 @@ SQL;
      */
     public function delAudioClips($p_items)
     {
+        // TuneURL interactions bound to these rows (KI-1)
+        $tuneurlIds = Application_Common_TuneUrl::idsForRows((array) $p_items);
+
         $this->con->beginTransaction();
 
         try {
@@ -647,6 +650,8 @@ SQL;
 
             throw $e;
         }
+
+        Application_Common_TuneUrl::deleteUnreferenced($tuneurlIds);
     }
 
     public function getFadeInfo($pos)
@@ -975,7 +980,9 @@ SQL;
      */
     public static function DeleteFileFromAllPlaylists($p_fileId)
     {
+        $tuneurlIds = Application_Common_TuneUrl::idsForFile($p_fileId);
         CcPlaylistcontentsQuery::create()->filterByDbFileId($p_fileId)->delete();
+        Application_Common_TuneUrl::deleteUnreferenced($tuneurlIds);
     }
 
     /**
@@ -996,6 +1003,8 @@ SQL;
             ->filterByDbPlaylistId($p_ids)
             ->filterByDbFileId(null, Criteria::NOT_EQUAL)
             ->find();
+
+        $tuneurlIds = Application_Common_TuneUrl::idsForPlaylists((array) $p_ids);
 
         $updateIsPlaylistFlag = false;
 
@@ -1019,6 +1028,7 @@ SQL;
                 'playlist',
                 false
             );
+            Application_Common_TuneUrl::deleteUnreferenced($tuneurlIds);
         }
     }
 
@@ -1049,7 +1059,9 @@ SQL;
             ->filterByDbFileId(null, Criteria::NOT_EQUAL)
             ->find();
 
+        $tuneurlIds = Application_Common_TuneUrl::idsForPlaylists([$this->id]);
         CcPlaylistcontentsQuery::create()->findByDbPlaylistId($this->id)->delete();
+        Application_Common_TuneUrl::deleteUnreferenced($tuneurlIds);
 
         // update is_playlist flag in cc_files
         Application_Model_StoredFile::setIsPlaylist(
